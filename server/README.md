@@ -180,9 +180,9 @@ Configuración (variables de entorno; en producción, `/home/ubuntu/zydrosync.en
 
 | Variable | Valor |
 |---|---|
-| `ZydroLogin__Issuer` | `https://zydrotrack.isidrogilabert.com/login/` |
+| `ZydroLogin__Issuer` | `https://zydrologin.isidrogilabert.com/` |
 | `ZydroLogin__ClientId` | `zydrosync` |
-| `ZydroLogin__ClientSecret` | aleatorio, ≥ 32 caracteres (lo genera `deploy.sh login-register`) |
+| `ZydroLogin__ClientSecret` | secreto del cliente confidencial `zydrosync` |
 | `ZydroLogin__CallbackUri` | `https://sync.isidrogilabert.com/auth/callback` |
 
 Sin ellas no hay login con ZydroLogin y todo funciona con tokens propios. Registro en
@@ -190,7 +190,7 @@ ZydroLogin (`ZYDROLOGIN_CLIENTS` de `/home/ubuntu/zydrologin.env`):
 
 ```json
 {"Id":"zydrosync","Secret":"<el mismo secreto>","RedirectUris":["https://sync.isidrogilabert.com/auth/callback"],
- "Audience":"zydrosync","Scopes":["zydrosync:workouts:read"],"AllowedEmails":["<usuarios de ZydroSync>"]}
+ "Audience":"zydrosync","Scopes":["zydrosync:workouts:read","zydrosync:admin"],"AllowedEmails":["<usuarios de ZydroSync>"]}
 ```
 
 Pruebas: `LoginTests` (con un ZydroLogin simulado) y, contra el ZydroLogin real en local,
@@ -205,8 +205,7 @@ Usuarios, tokens y entrenamientos de **todos** los usuarios:
   el JSON y **borrar** un entrenamiento del servidor.
 
 **En producción, por la web:** https://sync.isidrogilabert.com/admin/ › *Entrar como
-administrador* (ZydroLogin). Entran solo los emails de `Admin:Emails` (configuración privada;
-`deploy.sh login-register` pone `ZS_ADMIN_EMAIL`).
+administrador* (ZydroLogin). Entran solo los emails de `Admin:Emails` (configuración privada de ZydroSync).
 
 **Alternativa, por túnel SSH** con un token admin (ver `deploy/README.md`):
 

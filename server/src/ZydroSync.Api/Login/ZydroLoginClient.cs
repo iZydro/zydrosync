@@ -12,7 +12,7 @@ namespace ZydroSync.Api.Login;
 /// </summary>
 public sealed class ZydroLoginOptions
 {
-    public string Issuer { get; set; } = "https://zydrotrack.isidrogilabert.com/login/";
+    public string Issuer { get; set; } = "https://zydrologin.isidrogilabert.com/";
     public string? ClientId { get; set; }
     public string? ClientSecret { get; set; }
     /// <summary>Exactamente el registrado en ZydroLogin, p. ej. https://sync.isidrogilabert.com/auth/callback.</summary>
