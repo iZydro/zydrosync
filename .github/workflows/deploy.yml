@@ -1,0 +1,76 @@
+name: Publicar ZydroSync
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: zydrosync-production
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test server/ZydroSync.slnx
+  deploy:
+    needs: validate
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Confirmar la revisión de la rama principal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT_BRANCH" --jq .sha)
+          [[ "$latest" == "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || { echo 'La revisión ya no es la última de la rama principal.' >&2; exit 1; }
+      - name: Actualizar Sync y verificar su salud
+        env:
+          DEPLOY_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          HOST: ${{ vars.LIGHTSAIL_HOST }}
+          HOST_KEY: ${{ vars.LIGHTSAIL_HOST_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$DEPLOY_KEY" && -n "$HOST_KEY" ]] || { echo 'Falta la clave de acceso o la clave del servidor.' >&2; exit 1; }
+          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || { echo 'LIGHTSAIL_HOST no es válido.' >&2; exit 1; }
+          umask 077
+          dir=$(mktemp -d "$RUNNER_TEMP/zydrosync.XXXXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$dir/key"
+          unset DEPLOY_KEY
+          ssh-keygen -y -P '' -f "$dir/key" > /dev/null
+          read -r type key _ <<< "$HOST_KEY"
+          [[ "$type" == ssh-ed25519 && -n "$key" ]]
+          printf '%s %s %s\n' "$HOST" "$type" "$key" > "$dir/known_hosts"
+          ssh-keygen -l -f "$dir/known_hosts" > /dev/null
+          cat > "$dir/config" <<CONFIG
+          Host lightsail
+            HostName $HOST
+            User ubuntu
+            IdentityFile $dir/key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            GlobalKnownHostsFile /dev/null
+            UserKnownHostsFile $dir/known_hosts
+            ConnectTimeout 10
+            ForwardAgent no
+          CONFIG
+          ZS_HOST=lightsail ZS_SSH_CONFIG="$dir/config" bash server/deploy/deploy.sh --skip-tests --existing-only

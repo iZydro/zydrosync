@@ -171,8 +171,7 @@ swap_to() {
     had_previous=1
   fi
   log "Arrancando $release"
-  run_container "$release"
-  if ! healthy; then
+  if ! run_container "$release" || ! healthy; then
     echo "--- últimas líneas de log ---" >&2
     $D logs --tail 40 "$NAME" >&2 || true
     $D rm -f "$NAME" >/dev/null
@@ -183,6 +182,24 @@ swap_to() {
     fi
     fail "La versión nueva no responde en /healthz."
   fi
+}
+
+# Actualización de una instalación existente: no cambia Caddy, redes ni copias.
+deploy_existing() {
+  local release="$1" dir="$BASE/releases/$1"
+  [ -d "$dir/app" ] || fail "No está subida la versión $release"
+  exists "$NAME" || fail "No existe el contenedor de Sync."
+  exists "$CADDY" || fail "No existe el proxy."
+  $D volume inspect "$VOL" >/dev/null 2>&1 || fail "No existe el volumen de Sync."
+  $D inspect "$NAME" --format '{{range .Mounts}}{{if and (eq .Name "zydrosync-data") (eq .Destination "/data")}}ok{{end}}{{end}}' | grep -qx ok || fail "El contenedor no usa el volumen esperado."
+  $D network inspect "$NET" >/dev/null 2>&1 || fail "No existe la red de Sync."
+  $D inspect "$CADDY" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | grep -qw "$NET" || fail "El proxy no está conectado a la red de Sync."
+  sudo -n test -s "$PRIVATE_ENV" || fail "Falta la configuración privada de Sync."
+  systemctl is-active --quiet zydrosync-backup.timer || fail "El temporizador de copias no está activo."
+  healthy || fail "Sync no responde antes del despliegue."
+  $D build --quiet -t "zydrosync:$release" -f "$dir/Dockerfile.runtime" "$dir" >/dev/null
+  swap_to "$release"
+  log "Desplegada $release"
 }
 
 rollback() {
@@ -203,6 +220,7 @@ rollback() {
 }
 
 case "${1:-}" in
+  deploy-existing) shift; [ $# -eq 1 ] || fail "Uso: remote.sh deploy-existing <release>"; deploy_existing "$@" ;;
   deploy) shift; [ $# -eq 3 ] || fail "Uso: remote.sh deploy <release> <dominio> <caddyfile>"; deploy "$@" ;;
   rollback) rollback ;;
   *) fail "Uso: remote.sh deploy|rollback" ;;
