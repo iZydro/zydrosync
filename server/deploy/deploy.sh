@@ -4,6 +4,7 @@
 #   deploy/deploy.sh                    tests, publish, subida y cambio de contenedor
 #   deploy/deploy.sh --skip-tests       sin pasar los tests antes
 #   deploy/deploy.sh --allow-dirty      con cambios sin commit (la versión lleva "-dirty")
+#   deploy/deploy.sh --existing-only    actualizar solo una instalación existente
 #
 #   deploy/deploy.sh cli <args>         CLI de administración en producción, p. ej.
 #                                         deploy/deploy.sh cli users list
@@ -31,11 +32,18 @@ ZS_DOMAIN="${ZS_DOMAIN:-sync.isidrogilabert.com}"
 ZS_CADDYFILE="${ZS_CADDYFILE:-/home/ubuntu/zydrotrack/deploy/Caddyfile}"
 
 SSH_OPTS=(-i "$ZS_SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10)
+if [ -n "${ZS_SSH_CONFIG:-}" ]; then
+  SSH_OPTS=(-F "$ZS_SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=10)
+fi
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 fail() { printf '\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
-[ -f "$ZS_SSH_KEY" ] || fail "No encuentro la clave SSH: $ZS_SSH_KEY (o define ZS_SSH_KEY)"
+if [ -n "${ZS_SSH_CONFIG:-}" ]; then
+  [ -f "$ZS_SSH_CONFIG" ] || fail "No encuentro la configuración SSH."
+else
+  [ -f "$ZS_SSH_KEY" ] || fail "No encuentro la clave SSH: $ZS_SSH_KEY (o define ZS_SSH_KEY)"
+fi
 
 # Ejecuta en el servidor; cada argumento llega intacto (espacios, comillas…).
 remote() { ssh "${SSH_OPTS[@]}" "$ZS_HOST" "$(printf '%q ' "$@")"; }
@@ -43,11 +51,12 @@ remote() { ssh "${SSH_OPTS[@]}" "$ZS_HOST" "$(printf '%q ' "$@")"; }
 container_cli() { remote sudo -n docker exec zydrosync dotnet ZydroSync.Api.dll "$@"; }
 
 deploy() {
-  local skip_tests=0 allow_dirty=0
+  local skip_tests=0 allow_dirty=0 existing_only=0
   for arg in "$@"; do
     case "$arg" in
       --skip-tests) skip_tests=1 ;;
       --allow-dirty) allow_dirty=1 ;;
+      --existing-only) existing_only=1 ;;
       *) fail "Opción desconocida: $arg" ;;
     esac
   done
@@ -84,7 +93,11 @@ deploy() {
   remote mkdir -p zydrosync/releases
   rsync -az --delete -e "ssh ${SSH_OPTS[*]}" "$out/" "$ZS_HOST:zydrosync/releases/$release/"
 
-  remote bash "zydrosync/releases/$release/remote.sh" deploy "$release" "$ZS_DOMAIN" "$ZS_CADDYFILE"
+  if [ "$existing_only" = 1 ]; then
+    remote bash "zydrosync/releases/$release/remote.sh" deploy-existing "$release"
+  else
+    remote bash "zydrosync/releases/$release/remote.sh" deploy "$release" "$ZS_DOMAIN" "$ZS_CADDYFILE"
+  fi
   rm -rf "$SERVER/.deploy"
 
   # Desde fuera, por HTTPS. La primera vez Caddy tarda unos segundos en obtener el certificado.
