@@ -17,6 +17,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet test server/ZydroSync.slnx
+      - run: bash server/deploy/tests/package-permissions.sh
   swift:
     runs-on: macos-15
     timeout-minutes: 30
