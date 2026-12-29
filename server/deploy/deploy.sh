@@ -87,6 +87,8 @@ deploy() {
     || { tail -30 /tmp/zydrosync-publish.log >&2; fail "dotnet publish ha fallado."; }
   # Solo para desarrollo (activa el panel /admin): fuera de la imagen de producción.
   rm -f "$out/app/appsettings.Development.json"
+  # El contenedor corre sin privilegios; el umask del runner no debe impedirle leer el paquete.
+  chmod -R u=rwX,go=rX "$out/app"
   cp "$HERE"/{Dockerfile.runtime,Caddyfile.snippet,zydrosync-backup.service,zydrosync-backup.timer,remote.sh} "$out/"
 
   log "Subiendo a $ZS_HOST"
